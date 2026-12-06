@@ -89,8 +89,8 @@
     "@types/jest": "^30.0.0"
   },
   "dependencies": {
-    "@decaf-ts/decoration": "^0.20.2",
-    "@decaf-ts/decorator-validation": "^1.25.0"
+    "@decaf-ts/decoration": "^1.0.0",
+    "@decaf-ts/decorator-validation": "^1.26.0"
   },
   "main": "./lib/cjs/index.cjs",
   "module": "./lib/esm/index.js",

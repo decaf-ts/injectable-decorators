@@ -1,5 +1,6 @@
 import { DefaultInjectablesConfig, InjectablesKeys } from "./constants";
 import { Injectables } from "./Injectables";
+import type { InjectablesRegistry } from "./registry";
 import { getInjectKey } from "./utils";
 import { InjectableMetadata, InstanceCallback } from "./types";
 import {
@@ -240,25 +241,64 @@ export function onDemand(
 export type InstanceTransformer = (injectable: any, obj: any) => any;
 
 /**
- * @description Options for the property-level @inject decorator.
- * @summary Allows specifying constructor arguments and an optional transformer to be applied to the resolved instance.
- * @property {any[]} [args] Optional constructor arguments to use when building the injectable instance.
- * @property {InstanceTransformer} [transformer] Optional function to transform the instance before assignment.
+ * @description Supported injection resolution policies.
+ * @summary Selects how the property accessor resolves its injectable. The policy is carried in {@link InjectOptions.resolution} and interpreted by `resolveWithPolicy`.
+ * - `inherit` (default): defer to the registration lifecycle via `registry.get`; singletons are reused, non-singletons are rebuilt.
+ * - `singleton`: always return one shared instance, pinning a non-singleton registration for reuse.
+ * - `owner`: build a detached instance per owner and cache it on that owner.
+ * - `access`: build a detached instance on every access; never cache on the owner.
+ * - `scoped`: resolve from an explicit or ambient scope registry; never cache on the owner.
+ * @typedef {("inherit"|"singleton"|"owner"|"access"|"scoped")} InjectionResolution
+ * @memberOf module:injectable-decorators
+ */
+export type InjectionResolution =
+  | "inherit"
+  | "singleton"
+  | "owner"
+  | "access"
+  | "scoped";
+
+type ScopeResolver = () => InjectablesRegistry | undefined;
+
+/**
+ * @description Supplies the scope registry used by the `scoped` resolution policy.
+ * @summary Either an {@link InjectablesRegistry} instance used directly, or a callback evaluated at resolution time that returns one (or undefined when no scope is active). When the `scoped` policy has neither an explicit provider nor an ambient resolver, resolution throws.
+ * @typedef InjectScopeProvider
+ * @memberOf module:injectable-decorators
+ */
+export type InjectScopeProvider = InjectablesRegistry | ScopeResolver;
+/**
+ * @description Options for the property-level `@inject` decorator and the {@link Inject} factories.
+ * @summary Controls what is passed to the constructor, how the instance is transformed, and how it is resolved and cached. The `resolution`/`scope` pair selects the policy; the `transformer` runs once per resolution (and therefore on every access for the non-caching `access` and `scoped` policies).
+ * @property {any[]} [args] Constructor arguments to use when an instance must be built.
+ * @property {InstanceTransformer} [transformer] Optional function applied to the resolved instance before assignment, invoked per resolution.
+ * @property {InjectionResolution} [resolution="inherit"] Resolution policy; defaults to the registration lifecycle when omitted.
+ * @property {InjectScopeProvider} [scope] Scope registry or lazy scope provider. Used only by the `scoped` policy; it requires either this value or an active ambient scope.
  * @typedef InjectOptions
  * @memberOf module:injectable-decorators
  */
 export type InjectOptions = {
   args?: any[];
   transformer?: InstanceTransformer;
+  resolution?: InjectionResolution;
+  scope?: InjectScopeProvider;
 };
 
+/**
+ * @description Builds the property accessor that resolves and caches an injected dependency.
+ * @summary Implements property-level injection. The effective configuration is `cfg` when supplied, otherwise the first argument when it is an options object, otherwise an empty object; a second-argument `cfg` therefore always takes precedence over options passed as the first argument. The accessor caches resolved values on the owner through a `WeakMap`, except for the non-caching `access` and `scoped` policies.
+ * @param {symbol|string|Constructor|Partial<InjectOptions>} [category] Injectable key, or an options object when no `cfg` is given.
+ * @param {Partial<InjectOptions>} [cfg] Explicit configuration; wins over an options object passed as `category`.
+ * @return {function(any, any): void} The property decorator implementation.
+ * @memberOf module:injectable-decorators
+ */
 export function injectBaseDecorator(
   category?: symbol | string | Constructor | Partial<InjectOptions>,
   cfg?: Partial<InjectOptions>
 ) {
   return function injectInnerDecorator(target: any, propertyKey?: any) {
     const config: InjectOptions = (
-      cfg || typeof category === "object" ? category : {}
+      cfg || (typeof category === "object" ? category : {})
     ) as InjectOptions;
 
     if (propertyKey) {
@@ -291,29 +331,24 @@ export function injectBaseDecorator(
     );
 
     const values = new WeakMap<any, any>();
+    const perAccess =
+      config.resolution === "access" || config.resolution === "scoped";
 
     Object.defineProperty(definitionTarget, propertyKey, {
       configurable: true,
       enumerable: true,
       get(this: any) {
-        if (!values.has(this)) {
-          let obj = Injectables.get(name as any, ...(config.args || []));
-          if (!obj) {
-            throw new Error(
-              `Could not get Injectable ${(name as any).toString()} to inject in ${this.constructor ? this.constructor.name : target.name}'s ${propertyKey}`
-            );
-          }
-          if (config.transformer) {
-            try {
-              obj = config.transformer(obj, this);
-            } catch (e) {
-              console.error(e);
-            }
-          }
-          values.set(this, obj);
+        if (!perAccess && values.has(this)) return values.get(this);
+
+        const obj = Injectables.resolve(name as any, config, this);
+        if (typeof obj === "undefined") {
+          throw new Error(
+            `Could not get Injectable ${(name as any).toString()} to inject in ${this.constructor ? this.constructor.name : target.name}'s ${propertyKey}`
+          );
         }
 
-        return values.get(this);
+        if (!perAccess) values.set(this, obj);
+        return obj;
       },
       set(this: any, value: any) {
         if (typeof value === "undefined") {
@@ -402,11 +437,28 @@ export function inject(
  *
  * @param {string} [category] Defaults to the class name derived from the property type. Useful when minification occurs
  * and names are changed, or when you want to upcast the object to a different type.
- * @param {Partial<InjectOptions>} [cfg={}] Optional function to transform the injectable instance before it's injected, or arguments to pass the constructor when injecting onDemand
+ * @param {Partial<InjectOptions>} [cfg={}] Optional configuration: constructor `args`, an instance `transformer`, and the injection `resolution`/`scope` policy (see {@link InjectOptions}).
  * @return {function(any, any): void} A property decorator function that sets up the dependency injection.
  *
  * @function inject
  * @category Property Decorators
+ *
+ * @example
+ * ```typescript
+ * class Uploader {
+ *   // use the registration lifecycle (default)
+ *   @inject()
+ *   private service!: UploadService;
+ *
+ *   // one detached, cached instance per Uploader
+ *   @inject(Inject.perOwner())
+ *   private session!: UploadSession;
+ *
+ *   // a fresh instance on every read
+ *   @inject(Inject.fresh({ args: ["draft"] }))
+ *   private buffer!: UploadBuffer;
+ * }
+ * ```
  *
  * @mermaid
  * sequenceDiagram
