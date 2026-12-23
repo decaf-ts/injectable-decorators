@@ -1,99 +1,261 @@
 # How to Use
 
-This guide provides examples of how to use the main features of the `@decaf-ts/injectable-decorators` library.
+This guide provides examples of the main features of `@decaf-ts/injectable-decorators`.
+
+> Decorator examples require TypeScript `experimentalDecorators` and `emitDecoratorMetadata`, plus `import "reflect-metadata";` in your entry point.
 
 ## Creating an Injectable Service
 
-The `@injectable()` decorator marks a class as available for dependency injection.
+`@injectable()` marks a class as available for dependency injection. It replaces the class constructor with one that resolves the registry-managed instance:
 
 ```typescript
-import { injectable } from '@decaf-ts/injectable-decorators';
+import { injectable } from "@decaf-ts/injectable-decorators";
 
 @injectable()
 class MyService {
   greet() {
-    return 'Hello from MyService!';
+    return "Hello from MyService!";
   }
 }
+
+const first = new MyService(); // first construction creates the singleton
+const second = new MyService(); // returns the same registered instance
+const same = first === second; // true
 ```
 
 ## Injecting a Service
 
-The `@inject()` decorator injects a registered dependency into a class property.
+`@inject()` injects a registered dependency into a class property. The dependency is resolved lazily the first time the property is read:
 
 ```typescript
-import { inject } from '@decaf-ts/injectable-decorators';
-import { MyService } from './MyService';
+import { inject, injectable } from "@decaf-ts/injectable-decorators";
+
+@injectable()
+class MyService {
+  greet() {
+    return "Hello from MyService!";
+  }
+}
 
 class MyComponent {
   @inject()
-  private myService!: MyService;
+  service!: MyService;
 
   doSomething() {
-    console.log(this.myService.greet());
+    return this.service.greet();
   }
 }
 
 const component = new MyComponent();
-component.doSomething(); // Outputs: "Hello from MyService!"
+component.doSomething(); // "Hello from MyService!"
 ```
+
+The accessor caches the resolved value per owning object by default. Two components of the same class receive the same singleton service instance.
 
 ## Singleton vs. On-Demand
 
-By default, injectables are singletons. You can change this behavior using the `@onDemand` decorator or by passing a configuration object to `@injectable`.
+By default injectables are singletons. Use `@onDemand()` when each registry lookup must build a new instance.
 
 ### Singleton (Default)
 
 ```typescript
-import { injectable } from '@decaf-ts/injectable-decorators';
+import { injectable, singleton } from "@decaf-ts/injectable-decorators";
 
-@injectable() // or @singleton()
-class MySingletonService {
-  constructor() {
-    console.log('MySingletonService instance created');
-  }
-}
+@injectable() // same as @singleton()
+class MySingletonService {}
 
-// ...
-
-const component1 = new MyComponent(); // MySingletonService instance created
-const component2 = new MyComponent(); // No new instance created
+const a = new MySingletonService();
+const b = new MySingletonService();
+const shared = a === b; // true
 ```
 
 ### On-Demand
 
 ```typescript
-import { onDemand } from '@decaf-ts/injectable-decorators';
+import { onDemand, inject } from "@decaf-ts/injectable-decorators";
 
 @onDemand()
 class MyOnDemandService {
-  constructor() {
-    console.log('MyOnDemandService instance created');
-  }
+  readonly created = Date.now();
 }
 
-// ...
+class ComponentA {
+  @inject()
+  service!: MyOnDemandService;
+}
 
-const component1 = new MyComponent(); // MyOnDemandService instance created
-const component2 = new MyComponent(); // MyOnDemandService instance created
+class ComponentB {
+  @inject()
+  service!: MyOnDemandService;
+}
+
+const a = new ComponentA();
+const b = new ComponentB();
+const firstForA = a.service; // resolved on first read
+const firstForB = b.service; // different instance for the second owner
+const perOwnerCached = a.service === firstForA; // true
 ```
+
+Each owning instance caches its resolved dependency once. For a new instance on every access, use `Inject.fresh()` (see below).
 
 ## Injecting with a Category
 
-You can register and inject dependencies using a string or symbol as a category, which is useful for avoiding issues with minification or for upcasting.
+Use a string or class category when type names may be minified or when you want to bind an implementation to an interface token:
 
 ```typescript
-import { injectable, inject } from '@decaf-ts/injectable-decorators';
+import { injectable, inject } from "@decaf-ts/injectable-decorators";
 
-const IMyService = 'IMyService';
+const IMyService = "IMyService";
 
 @injectable(IMyService)
 class MyServiceImpl {
-  // ...
+  value = 42;
 }
 
 class MyOtherComponent {
   @inject(IMyService)
-  private myService!: MyServiceImpl;
+  service!: MyServiceImpl;
 }
 ```
+
+Registration with the string `"IMyService"` stores the entry under `Symbol.for("IMyService")`; `@inject("IMyService")`, `Injectables.get("IMyService")`, `Injectables.get(Symbol.for("IMyService"))`, and `Injectables.get(MyServiceImpl)` all resolve it.
+
+## Constructor Args and Transformers
+
+`@inject` accepts an options object with `args` and `transformer`:
+
+```typescript
+import { inject } from "@decaf-ts/injectable-decorators";
+
+class Controller {
+  @inject({ args: ["a", "b"] })
+  service!: MyOnDemandService;
+
+  @inject({
+    transformer: (value) => ({ value, tag: "wrapped" }),
+  })
+  wrapped!: MyService;
+}
+```
+
+The `transformer` receives `(resolvedInstance, owner)` and runs once per resolution (so once per owner for cached policies, and on every read for `access`/`scoped`).
+
+## Resolution Policies
+
+Use the `Inject` helpers instead of spelling out `resolution`/`scope` manually:
+
+```typescript
+import {
+  Inject,
+  Injectables,
+  inject,
+  onDemand,
+  singleton,
+} from "@decaf-ts/injectable-decorators";
+
+@singleton("UploadSession")
+class UploadSession {}
+
+@onDemand("UploadBuffer")
+class UploadBuffer {
+  constructor(readonly draft = "draft") {}
+}
+
+@singleton("UploadCache")
+class UploadCache {}
+
+class Uploader {
+  // inherit (default): follow the registration lifecycle
+  @inject("UploadSession")
+  session!: UploadSession;
+
+  // one detached instance per Uploader owner
+  @inject("UploadSession", Inject.perOwner())
+  ownSession!: UploadSession;
+
+  // a fresh detached instance on every read
+  @inject("UploadBuffer", Inject.fresh({ args: ["draft"] }))
+  buffer!: UploadBuffer;
+
+  // share one instance even for an on-demand registration
+  @inject("UploadBuffer", Inject.singleton())
+  sharedBuffer!: UploadBuffer;
+
+  // resolve from an explicit scope registry
+  @inject("UploadCache", Inject.scoped(Injectables.scoped()))
+  cache!: UploadCache;
+}
+```
+
+For ambient scopes, install a resolver with `Injectables.setScopeResolver(() => currentScope)`; pass `Inject.scoped()` without an argument. Scoped resolution throws when neither an explicit nor an ambient scope exists.
+
+## Registry Usage Directly
+
+```typescript
+import {
+  InjectableRegistryImp,
+  Injectables,
+  injectable,
+} from "@decaf-ts/injectable-decorators";
+
+@injectable("RequestState")
+class RequestState {
+  constructor(
+    readonly user: string,
+    readonly role: string
+  ) {}
+}
+
+const existing = Injectables.get(RequestState); // shared registered instance
+const built = Injectables.build(Symbol.for("RequestState"), "ana", "admin");
+const detached = Injectables.construct(RequestState, "bob", "reader");
+
+const clone = Injectables.clone(); // same registrations, fresh instance cache
+const scope = Injectables.scoped(); // child registry, isolated instance cache
+
+Injectables.setRegistry(new InjectableRegistryImp()); // replace registry
+Injectables.reset(); // wipe all registrations
+```
+
+- `Injectables.build(symbol, ...args)` builds using the registered symbol. For a singleton registration it also updates the cached instance.
+- `Injectables.construct(key, ...args)` builds a detached instance without reading or touching the cached instance.
+- `Injectables.resolve(key, options, owner)` applies a resolution policy and transformer outside property injection.
+- `Injectables.clone()`/`Injectables.scoped()` are useful for test isolation or request-scoped caches.
+
+## Inject into Models
+
+`@inject()` works on `Model` subclasses. Keep the model constructor forwarding `arg` to `super(arg)`:
+
+```typescript
+import { Model, ModelArg, model, required } from "@decaf-ts/decorator-validation";
+import { inject, injectable } from "@decaf-ts/injectable-decorators";
+
+@injectable()
+class ApiClient {}
+
+@model()
+class UserModel extends Model {
+  @required()
+  name!: string;
+
+  @inject()
+  client!: ApiClient;
+
+  constructor(arg?: ModelArg<UserModel>) {
+    super(arg);
+  }
+}
+```
+
+If the class is not decorated with `@model()`, call `Model.fromObject(this, arg)` or `Model.fromModel(this, arg)` in the constructor instead.
+
+## FAQ / Known Issues
+
+- **`@injectable({ singleton: false })` still behaves like a singleton**: the single options-object overload currently merges defaults with `Object.assign(category, DefaultInjectablesConfig)` (`src/decorators.ts:36`), which overwrites `singleton: false`. Use `@onDemand()` or the two-argument form `@injectable("Key", { singleton: false })` until the source is fixed.
+- **`Injectables.selectiveReset(...)` clears everything**: the cache is symbol-keyed and `selectiveReset` iterates it with `Object.entries` (`src/Injectables.ts:199-207`). Prefer `Injectables.reset()`, `Injectables.scoped()`, or a cloned registry for isolation until the source is fixed.
+- **When is the instance created?** Lazily: only when the injected property is first read (or when `Injectables.get` is called). `new MyComponent()` alone does not construct injected dependencies.
+- **Why is my new instance shared across components?** `@injectable()` defaults to singleton and the property accessor caches per owner. Use `@onDemand()` for per-owner instances or `Inject.fresh()` for a fresh instance on every read.
+- **`Injectables.reset()` and test isolation**: `reset()` replaces the registry, so decorator-registered entries from modules loaded earlier are gone. Define/re-import decorated classes after reset, or reset before loading your module under test.
+- **Custom registry**: implement `InjectablesRegistry` and install it with `Injectables.setRegistry(...)`. `InjectableRegistryImp` is the default implementation.
+- **Bundlers dropping registrations**: keep import-only registration modules listed in `package.json#sideEffects` so decorators run before lookup.
+- **`@inject()` fields read as `undefined` with `useDefineForClassFields: true`**: TypeScript class fields then create own properties that shadow the prototype getter installed by `@inject()`. Set `"useDefineForClassFields": false` (as the decaf-ts packages do), or declare injected fields with `declare` so no field initializer is emitted.

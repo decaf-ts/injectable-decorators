@@ -1,45 +1,54 @@
 ### Description
 
-The `injectable-decorators` library is a standalone module that provides a lightweight and flexible dependency injection system for TypeScript applications. It is designed to simplify the management of dependencies between components in your application through the use of TypeScript decorators.
+The `injectable-decorators` library is a standalone module that provides a lightweight and flexible dependency injection system for TypeScript applications. It is designed to simplify the management of dependencies between components through TypeScript decorators.
 
 #### Core Components
 
-1. **Injectables Registry**
-   - The central component that manages all injectable objects
-   - Maintains a cache of singleton instances
-   - Provides methods for registering, retrieving, and building injectable objects
-   - Can be customized with a different implementation if needed
+1. **Injectables Registry (`Injectables` facade / `InjectableRegistryImp`)**
+   - Central component that manages injectable registrations and cached instances.
+   - Keys can be a symbol, a registration name string, or the injectable class constructor.
+   - `Injectables` facade provides `get`, `register`, `build`, `construct`, `singleton`, `resolve`, `clone`, `scoped`, `selectiveReset`, `reset`, and `setRegistry`.
+   - Registry instances (from `Injectables.clone()` / `Injectables.scoped()` or `InjectableRegistryImp`) also expose `has(key)` and `definition(key)`.
+   - The registry implementation can be replaced with `Injectables.setRegistry(...)`.
 
 2. **Decorators**
-   - `@injectable()`: Class decorator that marks a class as available for dependency injection
-     - Transforms the class into a singleton that can be retrieved from the registry
-     - Supports optional category naming for minification safety
-     - Allows for custom callbacks after instance creation
-   - `@inject()`: Property decorator that injects a dependency into a class property
-     - Automatically resolves the dependency type from TypeScript's type system
-     - Supports custom transformers to modify the injected instance
-     - Implements lazy loading - dependencies are only instantiated when accessed
+   - `@injectable()`: class decorator that registers a class and replaces its constructor so `new Class()` resolves the registry-managed instance.
+     - Overloads: `@injectable()`, `@injectable(category)`, `@injectable(config)`, `@injectable(category, config)`.
+     - Supports explicit category naming for minification safety and a post-construction `callback`.
+   - `@singleton()`: convenience form forcing `{ singleton: true }`.
+   - `@onDemand()`: convenience form forcing `{ singleton: false }`, so each registry lookup builds a new instance.
+   - `@inject()`: property decorator that lazily resolves and injects a dependency.
+     - Resolves the type from the property's emitted design type, or from an explicit category.
+     - Supports constructor `args`, an instance `transformer`, and resolution policies (`inherit`, `singleton`, `owner`, `access`, `scoped`) via `Inject` helpers.
+     - Implements lazy loading: the dependency is resolved on first property access.
 
-3. **Reflection Utilities**
-   - Uses TypeScript's reflection metadata to determine property types
-   - Provides utilities for working with type information in decorators
+3. **Resolution Policies (`Inject` helpers)**
+   - `inherit` (default): defer to the registration lifecycle (`@singleton` reuses, `@onDemand` rebuilds).
+   - `singleton`: always reuse one shared instance even for an on-demand registration.
+   - `owner` (`Inject.perOwner()`): one detached instance cached per owning object.
+   - `access` (`Inject.fresh()`): a fresh detached instance on every property read.
+   - `scoped` (`Inject.scoped(scope?)`): resolve from an explicit or ambient `InjectablesRegistry` scope.
+
+4. **Reflection Utilities**
+   - Uses TypeScript's reflection metadata to determine property types.
+   - `Injectables.setScopeResolver(...)` installs the ambient scope resolver used by `scoped` injection.
 
 #### Key Features
 
-- **Singleton Management**: Injectables are typically managed as singletons, ensuring consistent state across your application.
-- **Lazy Loading**: Dependencies are only instantiated when they are actually accessed, simplifying the injection order and improving performance.
-- **Type Safety**: Leverages TypeScript's type system to ensure type safety in injected dependencies.
-- **Minification Support**: Provides options to specify explicit names for injectables to handle minification scenarios.
-- **Custom Transformations**: Supports transforming injectable instances before they're injected into target objects.
-- **Selective Reset**: Ability to selectively reset specific injectables in the registry based on name patterns.
+- **Singleton Management**: injectables default to singletons, sharing consistent state across the application.
+- **Lazy Loading**: dependencies are instantiated when a property is first accessed.
+- **Type Safety**: relies on TypeScript's design types and typed registries.
+- **Minification Support**: explicit categories keep lookup keys stable when class names are mangled.
+- **Custom Transformations**: `callback` (post-construction) and `transformer` (per resolution) hooks adapt instances.
+- **Scoped Registries**: `Injectables.scoped()` creates a child registry with isolated instance caching and local shadowing; `Injectables.clone()` copies registrations without cached instances.
 
 #### Design Philosophy
 
-The library follows a minimalist approach, focusing on providing essential dependency injection capabilities without unnecessary complexity. It's designed to be:
+The library follows a minimalist approach, focusing on essential dependency injection capabilities without unnecessary complexity:
 
-- **Lightweight**: Small footprint with minimal dependencies
-- **Flexible**: Adaptable to different application architectures
-- **Intuitive**: Simple API that follows natural TypeScript patterns
-- **Non-intrusive**: Minimal impact on your existing code structure
+- **Lightweight**: small footprint with minimal dependencies
+- **Flexible**: adaptable to different application architectures
+- **Intuitive**: simple API that follows natural TypeScript patterns
+- **Non-intrusive**: minimal impact on existing code structure
 
-Unlike more complex DI frameworks, this library doesn't require extensive configuration or setup. The developer is responsible for initially decorating classes and properties, but the library handles the instantiation and injection process automatically.
+Unlike more complex DI frameworks, it does not require extensive configuration. You decorate classes and properties, and the library handles instantiation and injection.
