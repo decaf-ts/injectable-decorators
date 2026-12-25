@@ -9,8 +9,10 @@ import {
   prop,
   metadata,
   Constructor,
+  inheritConstructorStatics,
 } from "@decaf-ts/decoration";
 import { ModelKeys } from "@decaf-ts/decorator-validation";
+import { installInjectableDecorators } from "./extensions";
 
 /**
  * @description Configuration options for the @injectable decorator.
@@ -26,6 +28,21 @@ export type InjectableConfig = {
   callback?: InstanceCallback<any>;
 };
 
+/**
+ * @description Factory for the base injectable decorator that wraps a class constructor so instantiations resolve through {@link Injectables}.
+ * @summary Returns an inner class decorator that records injectable metadata on both the original and wrapper constructors, delegates construction to `Injectables.get`, keeps `original.prototype` for `instanceof`, copies `original`'s static members along its constructor-prototype chain onto the wrapper as own statics via {@link inheritConstructorStatics} without linking the wrapper's constructor prototype chain, and registers `original` with the resolved configuration. The wrapper `name` is redefined with a non-writable, configurable descriptor matching the original class name.
+ *
+ * Static preservation notes:
+ * - The wrapper `name` descriptor is `configurable: true` so subsequent metadata writes can redefine it without throwing.
+ * - Copied static methods are the same function objects, so `this` at call time is the wrapper constructor, not the original class. Static reads and writes target the wrapper's copied own statics and are visible through the exported decorated class.
+ * - Private static fields still require referencing the declaring class explicitly, because the wrapper lacks the original class's private brand and `this.#privateStatic` throws.
+ * @param {string|Constructor|Partial<InjectableConfig>} [category] Optional category name, constructor, or configuration object used to derive the injection token and lifecycle.
+ * @param {Partial<InjectableConfig>} [cfg] Optional configuration overriding the default singleton lifecycle and/or adding an instance callback.
+ * @returns {function(any): any} A class decorator that wraps the target class constructor with injectable behaviour.
+ * @function injectableBaseDecorator
+ * @category Class Decorators
+ * @memberOf module:injectable-decorators
+ */
 export function injectableBaseDecorator(
   category?: string | Constructor | Partial<InjectableConfig>,
   cfg?: Partial<InjectableConfig>
@@ -44,6 +61,7 @@ export function injectableBaseDecorator(
           ? category
           : undefined;
   return function injectableInnerDecorator(original: any) {
+    installInjectableDecorators();
     const symbol = Symbol.for(category || original.toString());
     category = category || original.name;
 
@@ -64,12 +82,12 @@ export function injectableBaseDecorator(
 
     // copy prototype so instanceof operator still works
     newConstructor.prototype = original.prototype;
-    // newConstructor.__proto__ = original.__proto__;
+    inheritConstructorStatics(newConstructor, original);
     // Sets the proper constructor name for type verification
     Object.defineProperty(newConstructor, "name", {
       writable: false,
       enumerable: true,
-      configurable: false,
+      configurable: true,
       value: original.prototype.constructor.name,
     });
 
@@ -184,6 +202,7 @@ export function injectable(
   category?: string | Constructor | Partial<InjectableConfig>,
   cfg?: Partial<InjectableConfig>
 ) {
+  installInjectableDecorators();
   return Decoration.for(InjectablesKeys.INJECTABLE)
     .define({ decorator: injectableBaseDecorator, args: [category, cfg] })
     .apply();
@@ -297,6 +316,7 @@ export function injectBaseDecorator(
   cfg?: Partial<InjectOptions>
 ) {
   return function injectInnerDecorator(target: any, propertyKey?: any) {
+    installInjectableDecorators();
     const config: InjectOptions = (
       cfg || (typeof category === "object" ? category : {})
     ) as InjectOptions;
@@ -494,6 +514,7 @@ export function inject(
   category?: symbol | string | Constructor | Partial<InjectOptions>,
   cfg?: Partial<InjectOptions>
 ) {
+  installInjectableDecorators();
   return Decoration.for(InjectablesKeys.INJECT)
     .define({ decorator: injectBaseDecorator, args: [category, cfg] })
     .apply();

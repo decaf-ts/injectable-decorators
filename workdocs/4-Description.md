@@ -12,7 +12,8 @@ The `injectable-decorators` library is a standalone module that provides a light
    - The registry implementation can be replaced with `Injectables.setRegistry(...)`.
 
 2. **Decorators**
-   - `@injectable()`: class decorator that registers a class and replaces its constructor so `new Class()` resolves the registry-managed instance.
+   - `@injectable()`: class decorator that registers a class and replaces its constructor so `new Class()` resolves the registry-managed instance. The wrapper keeps the original prototype for `instanceof`, copies the original class's static members (and those along its constructor-prototype chain) onto the wrapper via `inheritConstructorStatics` without linking the constructor prototype chain, and redefines `name` as a non-writable/configurable property.
+     - Static fields, methods, getters/setters, symbols, and non-enumerable statics remain available on the decorated class. Inside copied static methods `this` is the wrapper constructor, and methods that touch private static fields (`#field`) must reference the declaring class explicitly.
      - Overloads: `@injectable()`, `@injectable(category)`, `@injectable(config)`, `@injectable(category, config)`.
      - Supports explicit category naming for minification safety and a post-construction `callback`.
    - `@singleton()`: convenience form forcing `{ singleton: true }`.
@@ -41,6 +42,7 @@ The `injectable-decorators` library is a standalone module that provides a light
 - **Minification Support**: explicit categories keep lookup keys stable when class names are mangled.
 - **Custom Transformations**: `callback` (post-construction) and `transformer` (per resolution) hooks adapt instances.
 - **Scoped Registries**: `Injectables.scoped()` creates a child registry with isolated instance caching and local shadowing; `Injectables.clone()` copies registrations without cached instances.
+- **Static API Preservation**: decorated classes keep their static fields, methods, accessors, and symbols on the wrapper constructor.
 
 #### Design Philosophy
 

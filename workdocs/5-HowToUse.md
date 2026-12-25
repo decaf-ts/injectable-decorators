@@ -23,6 +23,26 @@ const second = new MyService(); // returns the same registered instance
 const same = first === second; // true
 ```
 
+### Static Members on Injectables
+
+`@injectable()` copies the original class's own static members onto the wrapper constructor, so static fields, methods, getters/setters, and symbols remain available on the decorated class:
+
+```typescript
+@injectable()
+class Registry {
+  static instances = 0;
+
+  static currentCount() {
+    return Registry.instances;
+  }
+}
+
+Registry.instances; // 0
+Registry.currentCount(); // 0
+```
+
+As with any decorated class, `this` inside a copied static method is the wrapper constructor. Static methods that use private static fields (`#field`) must reference the declaring class explicitly because the wrapper lacks the original class's private brand.
+
 ## Injecting a Service
 
 `@inject()` injects a registered dependency into a class property. The dependency is resolved lazily the first time the property is read:
