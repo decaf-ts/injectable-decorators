@@ -4,6 +4,31 @@ This guide provides examples of the main features of `@decaf-ts/injectable-decor
 
 > Decorator examples require TypeScript `experimentalDecorators` and `emitDecoratorMetadata`, plus `import "reflect-metadata";` in your entry point.
 
+## Runtime installation and introspection
+
+The package is side-effect free on import and exposes an idempotent facade plus
+free metadata readers:
+
+```typescript
+import {
+  installInjectableDecorators,
+  uninstallInjectableDecorators,
+  injectables,
+  injected,
+} from "@decaf-ts/injectable-decorators";
+
+installInjectableDecorators(); // installs Metadata.injectables/injected + registers version
+const registrations = injectables();
+const injectedProperties = injected(MyService);
+
+uninstallInjectableDecorators();
+```
+
+Decorator factories (`@injectable`, `@inject`, `@onDemand`, and related
+decorators) call `installInjectableDecorators()` automatically before writing
+metadata. Call it once at bootstrap if you read `Metadata.injectables`,
+`Metadata.injected`, or `Metadata.libraries()` before any decorator runs.
+
 ## Creating an Injectable Service
 
 `@injectable()` marks a class as available for dependency injection. It replaces the class constructor with one that resolves the registry-managed instance:
@@ -277,5 +302,5 @@ If the class is not decorated with `@model()`, call `Model.fromObject(this, arg)
 - **Why is my new instance shared across components?** `@injectable()` defaults to singleton and the property accessor caches per owner. Use `@onDemand()` for per-owner instances or `Inject.fresh()` for a fresh instance on every read.
 - **`Injectables.reset()` and test isolation**: `reset()` replaces the registry, so decorator-registered entries from modules loaded earlier are gone. Define/re-import decorated classes after reset, or reset before loading your module under test.
 - **Custom registry**: implement `InjectablesRegistry` and install it with `Injectables.setRegistry(...)`. `InjectableRegistryImp` is the default implementation.
-- **Bundlers dropping registrations**: keep import-only registration modules listed in `package.json#sideEffects` so decorators run before lookup.
+- **Bundlers dropping registrations**: decorator factories now call `installInjectableDecorators()` idempotently, so keep the decorated classes (or an explicit `installInjectableDecorators()` bootstrap call) reachable from your entrypoint instead of relying on import-only registration modules and `sideEffects` entries.
 - **`@inject()` fields read as `undefined` with `useDefineForClassFields: true`**: TypeScript class fields then create own properties that shadow the prototype getter installed by `@inject()`. Set `"useDefineForClassFields": false` (as the decaf-ts packages do), or declare injected fields with `declare` so no field initializer is emitted.

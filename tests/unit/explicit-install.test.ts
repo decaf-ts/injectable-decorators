@@ -9,7 +9,9 @@ import {
   injectables,
   installInjectableDecorators,
   onDemand,
+  PACKAGE_NAME,
   uninstallInjectableDecorators,
+  VERSION,
 } from "../../src";
 
 const metadata = Metadata as any;
@@ -31,6 +33,22 @@ describe("injectable-decorators explicit install contract", () => {
     expect(metadata.injected).toBeUndefined();
     expect(injectables()).toBeUndefined();
     expect(injected(PlainModel)).toBeUndefined();
+    expect(Metadata.libraries()[PACKAGE_NAME]).toBeUndefined();
+  });
+
+  it("installInjectableDecorators registers the library version idempotently and keeps it after uninstall", () => {
+    const first = installInjectableDecorators();
+    const second = installInjectableDecorators();
+    expect(second).toBe(first);
+    expect(Metadata.libraries()[PACKAGE_NAME]).toBe(VERSION);
+
+    uninstallInjectableDecorators();
+    expect(Metadata.libraries()[PACKAGE_NAME]).toBe(VERSION);
+
+    installInjectableDecorators();
+    expect(Metadata.libraries()[PACKAGE_NAME]).toBe(VERSION);
+    uninstallInjectableDecorators();
+    expect(Metadata.libraries()[PACKAGE_NAME]).toBe(VERSION);
   });
 
   it("installs Metadata statics idempotently and uninstalls them cleanly", () => {
