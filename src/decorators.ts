@@ -12,7 +12,6 @@ import {
   inheritConstructorStatics,
 } from "@decaf-ts/decoration";
 import { ModelKeys } from "@decaf-ts/decorator-validation";
-import { installInjectableDecorators } from "./extensions";
 
 /**
  * @description Configuration options for the @injectable decorator.
@@ -61,7 +60,6 @@ export function injectableBaseDecorator(
           ? category
           : undefined;
   return function injectableInnerDecorator(original: any) {
-    installInjectableDecorators();
     const symbol = Symbol.for(category || original.toString());
     category = category || original.name;
 
@@ -202,7 +200,6 @@ export function injectable(
   category?: string | Constructor | Partial<InjectableConfig>,
   cfg?: Partial<InjectableConfig>
 ) {
-  installInjectableDecorators();
   return Decoration.for(InjectablesKeys.INJECTABLE)
     .define({ decorator: injectableBaseDecorator, args: [category, cfg] })
     .apply();
@@ -316,7 +313,6 @@ export function injectBaseDecorator(
   cfg?: Partial<InjectOptions>
 ) {
   return function injectInnerDecorator(target: any, propertyKey?: any) {
-    installInjectableDecorators();
     const config: InjectOptions = (
       cfg || (typeof category === "object" ? category : {})
     ) as InjectOptions;
@@ -514,7 +510,6 @@ export function inject(
   category?: symbol | string | Constructor | Partial<InjectOptions>,
   cfg?: Partial<InjectOptions>
 ) {
-  installInjectableDecorators();
   return Decoration.for(InjectablesKeys.INJECT)
     .define({ decorator: injectBaseDecorator, args: [category, cfg] })
     .apply();

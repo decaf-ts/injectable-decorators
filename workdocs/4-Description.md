@@ -33,6 +33,8 @@ The `injectable-decorators` library is a standalone module that provides a light
 4. **Reflection Utilities**
    - Uses TypeScript's reflection metadata to determine property types.
    - `Injectables.setScopeResolver(...)` installs the ambient scope resolver used by `scoped` injection.
+   - Importing the package entry point installs `Metadata.injectables(category?)` and `Metadata.injected(model, prop?)` through `src/overrides.ts` and registers the package version with `Metadata.registerLibrary(PACKAGE_NAME, VERSION)`.
+   - `package.json#sideEffects` truthfully lists the root barrel and `overrides` modules that perform import-time registration. The SAA-5410 explicit-install architecture (`installInjectableDecorators`/`uninstallInjectableDecorators`, `src/introspection.ts`, and `src/extensions.ts`) was rejected and reverted; the import-time `Metadata` statics are the supported API.
 
 #### Key Features
 
