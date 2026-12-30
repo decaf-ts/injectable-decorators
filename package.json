@@ -84,13 +84,13 @@
   },
   "homepage": "https://github.com/decaf-ts/injectable-decorators#readme",
   "devDependencies": {
-    "@decaf-ts/for-testing": "^1.4.0",
-    "@decaf-ts/utils": "^2.3.0",
+    "@decaf-ts/for-testing": "^1.4.1-0",
+    "@decaf-ts/utils": "^2.3.1-0",
     "@types/jest": "^30.0.0"
   },
   "dependencies": {
-    "@decaf-ts/decoration": "^1.0.0",
-    "@decaf-ts/decorator-validation": "^1.26.1"
+    "@decaf-ts/decoration": "^1.0.1-0",
+    "@decaf-ts/decorator-validation": "^1.26.3-0"
   },
   "main": "./lib/cjs/index.cjs",
   "module": "./lib/esm/index.js",
